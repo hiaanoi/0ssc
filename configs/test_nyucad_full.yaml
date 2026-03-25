@@ -1,0 +1,18 @@
+# @package _global_
+# 完整测试NYUCAD-PC数据集的配置文件（使用完整预处理参数）
+# 使用方法: python test_nyucad_datamodule.py --config-name=test_nyucad_full
+
+defaults:
+  - _self_
+  - datamodule: nyucad_pc.yaml
+  - paths: default.yaml
+  - hydra: default.yaml
+
+# 任务名称
+task_name: "test_nyucad_datamodule_full"
+
+# 使用完整的nyucad_pc配置，不覆盖任何参数
+# 这将使用原始的预处理设置进行完整测试
+
+# 随机种子
+seed: 42

@@ -1,0 +1,169 @@
+# @package datamodule
+defaults:
+  - default
+  - _self_
+
+_target_: src.datamodules.ssc_pc_nag.SSCPCNAGDataModule
+
+dataloader:
+  batch_size: 8
+
+num_classes: 16
+stuff_classes: [4, 8, 15]
+trainval: False
+val_on_test: True
+
+data_dir: ${paths.data_dir}/ssc_pc
+
+partition_hf: []
+point_hf: []
+segment_base_hf: []
+segment_mean_hf: []
+segment_std_hf: []
+edge_hf: ['mean_off', 'std_off', 'mean_dist']
+v_edge_hf: []
+
+voxel: 0.01
+knn: 35
+knn_r: 2
+knn_step: -1
+knn_min_search: 4
+ground_threshold: 5
+ground_scale: 20
+pcp_regularization: [0.05, 0.1]
+pcp_spatial_weight: [2, 0.5]
+pcp_cutoff: [5, 15]
+pcp_k_adjacency: 10
+pcp_w_adjacency: 1
+pcp_iterations: 15
+graph_k_min: 1
+graph_k_max: 20
+graph_gap: [1, 3, 5]
+graph_se_ratio: 0.3
+graph_se_min: 4
+graph_cycles: 3
+graph_margin: 0.5
+graph_chunk: [1e6, 1e5, 1e5]
+
+sample_segment_ratio: 0.1
+sample_segment_by_size: True
+sample_segment_by_class: False
+sample_point_min: 4
+sample_point_max: 128
+sample_graph_r: -1
+sample_graph_k: 4
+sample_graph_disjoint: True
+sample_edge_n_min: -1
+sample_edge_n_max: -1
+
+pos_jitter: 0.0
+til t_n_rotate_phi: 0.0
+tilt_n_rotate_theta: 0.0
+anisotropic_scaling: 0.0
+rgb_jitter: 0.0
+rgb_autocontrast: 0.0
+rgb_drop: 0.0
+node_feat_jitter: 0.0
+h_edge_feat_jitter: 0.0
+v_edge_feat_jitter: 0.0
+node_feat_drop: 0.0
+h_edge_feat_drop: 0.0
+v_edge_feat_drop: 0.0
+node_row_drop: 0.0
+h_edge_row_drop: 0.0
+v_edge_row_drop: 0.0
+drop_to_mean: False
+
+pre_transform:
+  - transform: SaveNodeIndex
+    params:
+      key: 'sub'
+  - transform: DataTo
+    params:
+      device: 'cuda'
+  - transform: KNN
+    params:
+      k: ${datamodule.knn}
+      r_max: ${datamodule.knn_r}
+  - transform: DataTo
+    params:
+      device: 'cpu'
+  - transform: PointFeatures
+    params:
+      keys: ['pos']
+      k_min: 1
+      k_step: ${datamodule.knn_step}
+      k_min_search: ${datamodule.knn_min_search}
+  - transform: GroundElevation
+    params:
+      z_threshold: ${datamodule.ground_threshold}
+      scale: ${datamodule.ground_scale}
+  - transform: DataTo
+    params:
+      device: 'cuda'
+  - transform: AdjacencyGraph
+    params:
+      k: ${datamodule.pcp_k_adjacency}
+      w: ${datamodule.pcp_w_adjacency}
+  - transform: ConnectIsolated
+    params:
+      k: 1
+  - transform: DataTo
+    params:
+      device: 'cpu'
+  - transform: AddKeysTo
+    params:
+      keys: ['pos']
+      to: 'x'
+      delete_after: False
+      strict: False
+  - transform: CutPursuitPartition
+    params:
+      regularization: ${datamodule.pcp_regularization}
+      spatial_weight: ${datamodule.pcp_spatial_weight}
+      cutoff: ${datamodule.pcp_cutoff}
+      k_adjacency: ${datamodule.pcp_k_adjacency}
+      iterations: ${datamodule.pcp_iterations}
+      parallel: True
+      verbose: True
+  - transform: NAGRemoveKeys
+    params:
+      level: 'all'
+      keys: 'x'
+  - transform: NAGTo
+    params:
+      device: 'cuda'
+  - transform: SegmentFeatures
+    params:
+      n_min: ${datamodule.sample_point_min}
+      n_max: ${datamodule.sample_point_max}
+      keys: []
+      mean_keys: []
+      std_keys: []
+      strict: False
+  - transform: RadiusHorizontalGraph
+    params:
+      k_min: ${datamodule.graph_k_min}
+      k_max: ${datamodule.graph_k_max}
+      gap: ${datamodule.graph_gap}
+      se_ratio: ${datamodule.graph_se_ratio}
+      se_min: ${datamodule.graph_se_min}
+      cycles: ${datamodule.graph_cycles}
+      margin: ${datamodule.graph_margin}
+      chunk_size: ${datamodule.graph_chunk}
+      halfspace_filter: True
+      bbox_filter: True
+      target_pc_flip: True
+      source_pc_sort: False
+      keys: ['mean_off', 'std_off', 'mean_dist']
+  - transform: NAGTo
+    params:
+      device: 'cpu'
+
+train_transform: null
+val_transform: null
+test_transform: null
+
+on_device_train_transform: null
+on_device_val_transform: null
+on_device_test_transform: null

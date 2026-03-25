@@ -1,0 +1,13 @@
+defaults:
+  - default.yaml
+
+accelerator: gpu
+devices: 1
+
+# gradient_clip_val: 1.0
+# gradient_clip_algorithm: norm
+
+# mixed precision for extra speed-up
+# precision: 16
+# precision: bf16
+# precision: 32

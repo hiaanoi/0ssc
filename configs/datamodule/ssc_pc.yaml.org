@@ -1,0 +1,236 @@
+# @package datamodule
+defaults:
+  - default
+  - _self_  # 放在最后，保证当前配置覆盖继承的配置
+
+# 指定使用哪个DataModule类
+_target_: src.datamodules.ssc_pc.SSCPCDataModule
+
+# DataLoader参数覆盖（只覆盖需要的）
+dataloader:
+  batch_size: 8
+
+# 数据集核心参数（原始16类）
+num_classes: 16  # SSC-PC原始类别数 (0-15)
+stuff_classes: [4, 8, 15]  # 原始stuff类：celling(4), floor(8), wall(15)
+trainval: False
+val_on_test: True  # use test split as validation
+test_mixed_in_val: False  # SSC-PC has separate val/test splits, no mixing needed
+val_mixed_in_train: False  # no mixed stages
+
+# 数据路径
+data_dir: ${paths.data_dir}/SSC-PC
+
+# 数据增强参数（SSC-PC 无 RGB，仅几何增强）
+pos_jitter: 0.01          # 位置抖动幅度 (米)
+
+# 变换配置（SSC-PC不需要复杂的NAG变换）
+train_transform: null
+val_transform: null
+test_transform: null
+
+# GPU设备上的变换
+on_device_train_transform:
+    - transform: NodeSize
+    
+    - transform: NAGCast
+    
+    - transform: OnTheFlyHorizontalEdgeFeatures
+      params:
+        keys: ${datamodule.edge_hf}
+        use_mean_normal: False
+    
+    - transform: OnTheFlyVerticalEdgeFeatures
+      params:
+        keys: ${datamodule.v_edge_hf}
+        use_mean_normal: False
+    
+    - transform: NAGAddKeysTo
+      params:
+        level: 0
+        keys: ${eval:'ListConfig(${datamodule.point_hf})'}
+        to: 'x'
+    
+    - transform: NAGAddKeysTo
+      params:
+        level: '1+'
+        keys: ${eval:'ListConfig(${datamodule.segment_hf})'}
+        to: 'x'
+    
+    - transform: NAGAddSelfLoops
+
+on_device_val_transform:
+    - transform: NodeSize
+    
+    - transform: NAGCast
+    
+    - transform: OnTheFlyHorizontalEdgeFeatures
+      params:
+        keys: ${datamodule.edge_hf}
+        use_mean_normal: False
+    
+    - transform: OnTheFlyVerticalEdgeFeatures
+      params:
+        keys: ${datamodule.v_edge_hf}
+        use_mean_normal: False
+    
+    - transform: NAGAddKeysTo
+      params:
+        level: 0
+        keys: ${eval:'ListConfig(${datamodule.point_hf})'}
+        to: 'x'
+    
+    - transform: NAGAddKeysTo
+      params:
+        level: '1+'
+        keys: ${eval:'ListConfig(${datamodule.segment_hf})'}
+        to: 'x'
+    
+    - transform: NAGAddSelfLoops
+
+on_device_test_transform: ${datamodule.on_device_val_transform}
+
+# 预处理参数（用于npy→NAG转换）
+voxel: 0.01  # 体素采样尺寸 (1cm)
+knn: 35
+knn_r: 2
+knn_step: -1
+knn_min_search: 4
+ground_threshold: 5
+ground_scale: 20
+pcp_regularization: [0.05, 0.1]
+pcp_spatial_weight: [2, 0.5]
+pcp_cutoff: [5, 15]
+pcp_k_adjacency: 10
+pcp_w_adjacency: 1
+pcp_iterations: 15
+
+# 图构建参数
+graph_k_min: 1
+graph_k_max: 20
+graph_gap: [1, 3, 5]
+graph_se_ratio: 0.3
+graph_se_min: 4
+graph_cycles: 3
+graph_margin: 0.5
+graph_chunk: [1e6, 1e5, 1e5]
+
+# 采样参数
+sample_point_min: 4
+sample_point_max: 128
+
+# 点特征（SSC-PC 无 RGB，仅使用几何特征）
+partition_hf:
+  - 'linearity'
+  - 'planarity'
+  - 'scattering'
+  - 'verticality'
+  - 'elevation'
+
+point_hf:
+  - 'linearity'
+  - 'planarity'
+  - 'scattering'
+  - 'verticality'
+  - 'elevation'
+
+segment_base_hf: []
+segment_mean_hf: []
+segment_std_hf: []
+
+edge_hf:
+  - 'mean_off'
+  - 'std_off'
+  - 'mean_dist'
+  - 'centroid_dir'
+  - 'centroid_dist'
+
+v_edge_hf: []
+
+# 预处理transform链（将npy转换为NAG）
+pre_transform:
+  - transform: SaveNodeIndex
+    params:
+      key: 'sub'
+  - transform: DataTo
+    params:
+      device: 'cuda'
+  - transform: KNN
+    params:
+      k: ${datamodule.knn}
+      r_max: ${datamodule.knn_r}
+      verbose: False
+  - transform: DataTo
+    params:
+      device: 'cpu'
+  - transform: PointFeatures
+    params:
+      keys: ${datamodule.partition_hf}
+      k_min: 1
+      k_step: ${datamodule.knn_step}
+      k_min_search: ${datamodule.knn_min_search}
+  - transform: GroundElevation
+    params:
+      z_threshold: ${datamodule.ground_threshold}
+      scale: ${datamodule.ground_scale}
+  - transform: DataTo
+    params:
+      device: 'cuda'
+  - transform: AdjacencyGraph
+    params:
+      k: ${datamodule.pcp_k_adjacency}
+      w: ${datamodule.pcp_w_adjacency}
+  - transform: ConnectIsolated
+    params:
+      k: 1
+  - transform: DataTo
+    params:
+      device: 'cpu'
+  - transform: AddKeysTo
+    params:
+      keys: ${datamodule.partition_hf}
+      to: 'x'
+      delete_after: False
+      strict: False
+  - transform: CutPursuitPartition
+    params:
+      regularization: ${datamodule.pcp_regularization}
+      spatial_weight: ${datamodule.pcp_spatial_weight}
+      cutoff: ${datamodule.pcp_cutoff}
+      k_adjacency: ${datamodule.pcp_k_adjacency}
+      iterations: ${datamodule.pcp_iterations}
+      parallel: True
+      verbose: True
+  - transform: NAGRemoveKeys
+    params:
+      level: 'all'
+      keys: 'x'
+  - transform: NAGTo
+    params:
+      device: 'cuda'
+  - transform: SegmentFeatures
+    params:
+      n_min: ${datamodule.sample_point_min}
+      n_max: ${datamodule.sample_point_max}
+      keys: ${datamodule.segment_base_hf}
+      mean_keys: ${datamodule.segment_mean_hf}
+      std_keys: ${datamodule.segment_std_hf}
+      strict: False
+  - transform: RadiusHorizontalGraph
+    params:
+      k_min: ${datamodule.graph_k_min}
+      k_max: ${datamodule.graph_k_max}
+      gap: ${datamodule.graph_gap}
+      se_ratio: ${datamodule.graph_se_ratio}
+      se_min: ${datamodule.graph_se_min}
+      cycles: ${datamodule.graph_cycles}
+      margin: ${datamodule.graph_margin}
+      chunk_size: ${datamodule.graph_chunk}
+      halfspace_filter: True
+      bbox_filter: True
+      target_pc_flip: True
+      source_pc_sort: False
+      keys: ['mean_off', 'std_off', 'mean_dist']
+  - transform: NAGTo
+    params:
+      device: 'cpu'

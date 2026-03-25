@@ -1,0 +1,483 @@
+# @package datamodule
+defaults:
+  - default
+  - _self_  # 放在最后，保证当前配置覆盖继承的配置
+
+_target_: src.datamodules.nyucad_pc.NYUCADPCDataModule
+
+dataloader:
+    batch_size: 6
+    precision: bf16
+
+# These parameters are not actually used by the DataModule, but are used
+# here to facilitate model parameterization with config interpolation
+num_classes: 11  # NYUCAD有效类别数 (trainId 0-10, ignore=11)
+stuff_classes: [1,2,3]  # ceiling/floor/wall 为stuff类 for 实例分割
+trainval: False
+pc_tiling: null
+val_mixed_in_train: False
+val_on_test: True  # use test split as validation
+
+# Features that will be computed, saved, loaded for points and segments
+
+# point features used for the partition
+#norm_rgb is for the NYUCAD-PC inputcolored.npy point cloud data, the rgb has already been normalized by ImageNet processing steps.
+partition_hf:
+  - 'norm_rgb'
+  - 'linearity'
+  - 'planarity'
+  - 'scattering'
+  - 'verticality'
+  - 'elevation'
+
+# point features used for training
+point_hf:
+  - 'norm_rgb'
+  - 'linearity'
+  - 'planarity'
+  - 'scattering'
+  - 'verticality'
+  - 'elevation'
+# segment-wise features computed at preprocessing
+segment_base_hf: []
+
+# segment features computed as the mean of point feature in each
+# segment, saved with "mean_" prefix
+segment_mean_hf: []
+
+# segment features computed as the std of point feature in each segment,
+# saved with "std_" prefix
+segment_std_hf: []
+
+# horizontal edge features used for training
+edge_hf:
+  - 'mean_off'
+  - 'std_off'
+  - 'mean_dist'
+  - 'centroid_dir'
+  - 'centroid_dist'
+
+v_edge_hf: []  # vertical edge features used for training
+
+# Parameters declared here to facilitate tuning configs without copying
+# all the pre_transforms
+voxel: 0.001  # 体素采样尺寸 (1cm for indoor scenes)
+knn: 35  # KNN近邻数
+knn_r: 2  # KNN最大半径
+knn_step: -1
+knn_min_search: 4
+ground_threshold: 5
+ground_scale: 20
+pcp_regularization: [0.05, 0.1]  # Cut-Pursuit正则化 (reduced for small scenes)
+pcp_spatial_weight: [2, 0.5]  # 空间权重 (reduced for small scenes)
+pcp_cutoff: [5, 15]  # 截断阈值 (reduced for small point clouds)
+pcp_k_adjacency: 10  # 邻接图近邻数
+pcp_w_adjacency: 1  # 邻接图权重
+pcp_iterations: 15  # 迭代次数
+graph_k_min: 1
+graph_k_max: 20
+graph_gap: [1, 3, 5]
+graph_se_ratio: 0.3
+graph_se_min: 4
+graph_cycles: 3
+graph_margin: 0.5
+graph_chunk: [1e6, 1e5, 1e5]  # reduce if CUDA memory errors
+
+# Batch construction parameterization
+sample_segment_ratio: 0.1
+sample_segment_by_size: True
+sample_segment_by_class: False
+sample_point_min: 4
+sample_point_max: 128
+sample_graph_r: -1  # set to r<=0 to skip SampleRadiusSubgraphs
+sample_graph_k: 4
+sample_graph_disjoint: True
+sample_edge_n_min: -1  # [5, 5, 15]
+sample_edge_n_max: -1  # [10, 15, 25]
+
+# # Augmentations parameterization
+# pos_jitter: 0.03
+# tilt_n_rotate_phi: 0.1
+# tilt_n_rotate_theta: 180
+# anisotropic_scaling: 0.2
+# rgb_jitter: 0
+# rgb_autocontrast: 0.2
+# rgb_drop: 0.2
+# node_feat_jitter: 0.01
+# h_edge_feat_jitter: 0.01
+# v_edge_feat_jitter: 0
+# node_feat_drop: 0.1
+# h_edge_feat_drop: 0
+# v_edge_feat_drop: 0
+# node_row_drop: 0
+# h_edge_row_drop: 0
+# v_edge_row_drop: 0
+# drop_to_mean: False
+
+
+
+# Augmentations parameterization (只作用于 input，GT 不受影响)
+# NYUCADPCDataModule.on_after_batch_transfer 中 gt_batch 只做 NAGCast，不走增强管线
+pos_jitter: 0            # 位置抖动幅度 (米)
+tilt_n_rotate_phi: 0      # 倾斜角度 (弧度)
+tilt_n_rotate_theta: 90     # 旋转角度范围 (度)
+anisotropic_scaling: 0.1     # 各向异性缩放幅度
+rgb_jitter: 0                # RGB 抖动 (norm_rgb 已归一化，不额外抖动)
+rgb_autocontrast: 0        # 自动对比度概率
+rgb_drop: 0.1                # 颜色通道丢弃概率
+node_feat_jitter: 0.01       # 节点特征抖动
+h_edge_feat_jitter: 0.01     # 水平边特征抖动
+v_edge_feat_jitter: 0        # 垂直边特征抖动 (无垂直边特征)
+node_feat_drop: 0.01          # 节点特征列丢弃概率
+h_edge_feat_drop: 0          # 水平边特征列丢弃概率
+v_edge_feat_drop: 0          # 垂直边特征列丢弃概率
+node_row_drop: 0             # 节点特征行丢弃概率
+h_edge_row_drop: 0           # 水平边特征行丢弃概率
+v_edge_row_drop: 0           # 垂直边特征行丢弃概率
+drop_to_mean: False          # 丢弃时是否替换为均值 (False=替换为0)
+# Preprocessing
+pre_transform:
+    - transform: SaveNodeIndex
+      params:
+        key: 'sub'
+    - transform: DataTo
+      params:
+        device: 'cuda'
+    - transform: KNN  # 2. KNN计算
+      params:
+        k: ${datamodule.knn}
+        r_max: ${datamodule.knn_r}
+        verbose: False
+    - transform: DataTo
+      params:
+        device: 'cpu'
+    - transform: PointFeatures  # 3. 点特征计算
+      params:
+        keys: ${datamodule.partition_hf}
+        k_min: 1
+        k_step: ${datamodule.knn_step}
+        k_min_search: ${datamodule.knn_min_search}
+    - transform: GroundElevation
+      params:
+        z_threshold: ${datamodule.ground_threshold}
+        scale: ${datamodule.ground_scale}
+    - transform: DataTo
+      params:
+        device: 'cuda'
+    - transform: AdjacencyGraph  # 4. 邻接图构建
+      params:
+        k: ${datamodule.pcp_k_adjacency}
+        w: ${datamodule.pcp_w_adjacency}
+    - transform: ConnectIsolated  # 5. 连接孤立点
+      params:
+        k: 1
+    - transform: DataTo
+      params:
+        device: 'cpu'
+    - transform: AddKeysTo  # 6. 准备分割特征
+      params:
+        keys: ${datamodule.partition_hf}
+        to: 'x'
+        delete_after: False
+        strict: False
+    - transform: CutPursuitPartition  # 7. Cut-Pursuit超点分割
+      params:
+        regularization: ${datamodule.pcp_regularization}
+        spatial_weight: ${datamodule.pcp_spatial_weight}
+        cutoff: ${datamodule.pcp_cutoff}
+        k_adjacency: ${datamodule.pcp_k_adjacency}
+        iterations: ${datamodule.pcp_iterations}
+        parallel: True
+        verbose: True
+    - transform: NAGRemoveKeys  # 8. 移除临时特征
+      params:
+        level: 'all'
+        keys: 'x'
+    - transform: NAGTo
+      params:
+        device: 'cuda'
+    - transform: SegmentFeatures  # 9. 超点特征计算
+      params:
+        n_min: ${datamodule.sample_point_min}
+        n_max: ${datamodule.sample_point_max}
+        keys: ${datamodule.segment_base_hf}
+        mean_keys: ${datamodule.segment_mean_hf}
+        std_keys: ${datamodule.segment_std_hf}
+        strict: False
+    - transform: RadiusHorizontalGraph  # 10. 水平图构建
+      params:
+        k_min: ${datamodule.graph_k_min}
+        k_max: ${datamodule.graph_k_max}
+        gap: ${datamodule.graph_gap}
+        se_ratio: ${datamodule.graph_se_ratio}
+        se_min: ${datamodule.graph_se_min}
+        cycles: ${datamodule.graph_cycles}
+        margin: ${datamodule.graph_margin}
+        chunk_size: ${datamodule.graph_chunk}
+        halfspace_filter: True
+        bbox_filter: True
+        target_pc_flip: True
+        source_pc_sort: False
+        keys: ['mean_off', 'std_off', 'mean_dist']
+    - transform: NAGTo
+      params:
+        device: 'cpu'
+
+# CPU-based train transforms
+train_transform: null
+
+# CPU-based val transforms
+val_transform: ${datamodule.train_transform}
+
+# CPU-based test transforms
+test_transform: ${datamodule.val_transform}
+
+# GPU-based train transforms 数据增强部分
+on_device_train_transform:
+
+    # Add a `node_size` attribute to all segments, this is needed for
+    # segment-wise position normalization with UnitSphereNorm
+    - transform: NodeSize
+
+    # Apply sampling transforms first to reduce the number of nodes and
+    # edges. These operations are compute-intensive and are the reason
+    # why these transforms are not performed on CPU
+    - transform: SampleSubNodes
+      params:
+        low: 0
+        high: 1
+        n_min: ${datamodule.sample_point_min}
+        n_max: ${datamodule.sample_point_max}
+    - transform: SampleRadiusSubgraphs
+      params:
+        r: ${datamodule.sample_graph_r}
+        k: ${datamodule.sample_graph_k}
+        i_level: 1
+        by_size: False
+        by_class: False
+        disjoint: ${datamodule.sample_graph_disjoint}
+    - transform: SampleSegments
+      params:
+        ratio: ${datamodule.sample_segment_ratio}
+        by_size: ${datamodule.sample_segment_by_size}
+        by_class: ${datamodule.sample_segment_by_class}
+    - transform: NAGRestrictSize
+      params:
+        level: '1+'
+        num_nodes: ${datamodule.max_num_nodes}
+
+    # Cast all attributes to either float or long. Doing this only now
+    # allows speeding up disk I/O and CPU->GPU transfer
+    - transform: NAGCast
+
+    # Apply geometric transforms affecting position, offsets, normals
+    # before calling transforms relying on those, such as on-the-fly
+    # edge features computation
+    - transform: NAGJitterKey
+      params:
+        key: 'pos'
+        sigma: ${datamodule.pos_jitter}
+        trunc: ${datamodule.voxel}
+    - transform: RandomTiltAndRotate
+      params:
+        phi: ${datamodule.tilt_n_rotate_phi}
+        theta: ${datamodule.tilt_n_rotate_theta}
+    - transform: RandomAnisotropicScale
+      params:
+        delta: ${datamodule.anisotropic_scaling}
+    - transform: RandomAxisFlip
+      params:
+        p: 0.0
+
+    # Compute some horizontal and vertical edges on-the-fly. Those are
+    # only computed now since they can be deduced from point and node
+    # attributes. Besides, the OnTheFlyHorizontalEdgeFeatures transform
+    # takes a trimmed graph as input and doubles its size, creating j->i
+    # for each input i->j edge
+    - transform: OnTheFlyHorizontalEdgeFeatures
+      params:
+        keys: ${datamodule.edge_hf}
+        use_mean_normal: ${eval:'"normal" in ${datamodule.segment_mean_hf}'}
+    - transform: OnTheFlyVerticalEdgeFeatures
+      params:
+        keys: ${datamodule.v_edge_hf}
+        use_mean_normal: ${eval:'"normal" in ${datamodule.segment_mean_hf}'}
+
+    # Edge sampling is only performed after the horizontal graph is
+    # untrimmed by OnTheFlyHorizontalEdgeFeatures
+    - transform: SampleEdges
+      params:
+        level: '1+'
+        n_min: ${datamodule.sample_edge_n_min}
+        n_max: ${datamodule.sample_edge_n_max}
+    - transform: NAGRestrictSize
+      params:
+        level: '1+'
+        num_edges: ${datamodule.max_num_edges}
+
+    # Move all point and segment features to 'x', except for "rgb", on
+    # which we want to apply specific transforms
+    - transform: NAGAddKeysTo
+      params:
+        level: 0
+        keys: ${eval:'ListConfig([k for k in ${datamodule.point_hf} if k != "rgb"])'}
+        to: 'x'
+    - transform: NAGAddKeysTo
+      params:
+        level: '1+'
+        keys: ${eval:'ListConfig([k for k in ${datamodule.segment_hf} if k != "rgb"])'}
+        to: 'x'
+
+    # Add some noise and randomly some point, node and edge features
+    - transform: NAGJitterKey
+      params:
+        key: 'x'
+        sigma: ${datamodule.node_feat_jitter}
+        trunc: ${eval:'2 * ${datamodule.node_feat_jitter}'}
+    - transform: NAGJitterKey
+      params:
+        key: 'edge_attr'
+        sigma: ${datamodule.h_edge_feat_jitter}
+        trunc: ${eval:'2 * ${datamodule.h_edge_feat_jitter}'}
+    - transform: NAGJitterKey
+      params:
+        key: 'v_edge_attr'
+        sigma: ${datamodule.v_edge_feat_jitter}
+        trunc: ${eval:'2 * ${datamodule.v_edge_feat_jitter}'}
+    - transform: NAGDropoutColumns
+      params:
+        p: ${datamodule.node_feat_drop}
+        key: 'x'
+        inplace: True
+        to_mean: ${datamodule.drop_to_mean}
+    - transform: NAGDropoutColumns
+      params:
+        p: ${datamodule.h_edge_feat_drop}
+        key: 'edge_attr'
+        inplace: True
+        to_mean: ${datamodule.drop_to_mean}
+    - transform: NAGDropoutColumns
+      params:
+        p: ${datamodule.v_edge_feat_drop}
+        key: 'v_edge_attr'
+        inplace: True
+        to_mean: ${datamodule.drop_to_mean}
+    - transform: NAGDropoutRows
+      params:
+        p: ${datamodule.node_row_drop}
+        key: 'x'
+        to_mean: ${datamodule.drop_to_mean}
+    - transform: NAGDropoutRows
+      params:
+        p: ${datamodule.h_edge_row_drop}
+        key: 'edge_attr'
+        to_mean: ${datamodule.drop_to_mean}
+    - transform: NAGDropoutRows
+      params:
+        p: ${datamodule.v_edge_row_drop}
+        key: 'v_edge_attr'
+        to_mean: ${datamodule.drop_to_mean}
+
+    # RGB-specific transforms. In particular, the color dropout will
+    # switch off all three color channels together, instead of just one
+    # by one with
+#    - transform: NAGColorNormalize
+#      params:
+#        level: 'all'
+    - transform: NAGJitterKey
+      params:
+        key: 'rgb'
+        sigma: ${datamodule.rgb_jitter}
+        trunc: ${eval:'2 * ${datamodule.rgb_jitter}'}
+    - transform: NAGColorAutoContrast
+      params:
+        p: ${datamodule.rgb_autocontrast}
+    - transform: NAGColorDrop
+      params:
+        p: ${datamodule.rgb_drop}
+
+    # Finally move RGB to node and segment features, if need be
+    - transform: NAGAddKeysTo
+      params:
+        keys: 'rgb'
+        to: 'x'
+        strict: False
+
+    # Add self-loops in the horizontal graph
+    - transform: NAGAddSelfLoops
+
+    # Compute the instance graph for instantiation
+    # NB: setting `datamodule.instance: False` will skip this step
+    - transform: OnTheFlyInstanceGraph
+      params:
+        level: ${eval:'1 if ${datamodule.instance} else -1'}
+        num_classes: ${datamodule.num_classes}
+        k_max: ${datamodule.instance_k_max}
+        radius: ${datamodule.instance_radius}
+        
+# GPU-based val transforms
+on_device_val_transform: 
+
+    # Add a `node_size` attribute to all segments, this is needed for
+    # segment-wise position normalization with UnitSphereNorm
+    - transform: NodeSize
+
+    # Cast all attributes to either float or long. Doing this only now
+    # allows speeding up disk I/O and CPU->GPU transfer
+    - transform: NAGCast
+
+    # Compute some horizontal and vertical edges on-the-fly. Those are
+    # only computed now since they can be deduced from point and node
+    # attributes. Besides, the OnTheFlyHorizontalEdgeFeatures transform
+    # takes a trimmed graph as input and doubles its size, creating j->i
+    # for each input i->j edge
+    - transform: OnTheFlyHorizontalEdgeFeatures
+      params:
+        keys: ${datamodule.edge_hf}
+        use_mean_normal: ${eval:'"normal" in ${datamodule.segment_mean_hf}'}
+    - transform: OnTheFlyVerticalEdgeFeatures
+      params:
+        keys: ${datamodule.v_edge_hf}
+        use_mean_normal: ${eval:'"normal" in ${datamodule.segment_mean_hf}'}
+
+    # Move all point and segment features to 'x', except for "rgb", on
+    # which we want to apply specific transforms
+    - transform: NAGAddKeysTo
+      params:
+        level: 0
+        keys: ${eval:'ListConfig([k for k in ${datamodule.point_hf} if k != "rgb"])'}
+        to: 'x'
+    - transform: NAGAddKeysTo
+      params:
+        level: '1+'
+        keys: ${eval:'ListConfig([k for k in ${datamodule.segment_hf} if k != "rgb"])'}
+        to: 'x'
+
+    # RGB-specific transforms. In particular, the color dropout will
+    # switch off all three color channels together, instead of just one
+    # by one with
+#    - transform: NAGColorNormalize
+#      params:
+#        level: 'all'
+
+    # Finally move RGB to node and segment features, if need be
+    - transform: NAGAddKeysTo
+      params:
+        keys: 'rgb'
+        to: 'x'
+        strict: False
+
+    # Add self-loops in the horizontal graph
+    - transform: NAGAddSelfLoops
+
+    # Compute the instance graph for instantiation
+    # NB: setting `datamodule.instance: False` will skip this step
+    - transform: OnTheFlyInstanceGraph
+      params:
+        level: ${eval:'1 if ${datamodule.instance} else -1'}
+        num_classes: ${datamodule.num_classes}
+        k_max: ${datamodule.instance_k_max}
+        radius: ${datamodule.instance_radius}
+        
+# GPU-based test transforms
+on_device_test_transform: ${datamodule.on_device_val_transform}

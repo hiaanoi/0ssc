@@ -1,0 +1,117 @@
+# @package datamodule
+# SSC-PC datamodule with diagnostic PointFeatures to identify where inf values are generated
+defaults:
+  - ssc_pc.yaml
+  - _self_
+
+# 使用诊断版本的 PointFeatures，在每个计算步骤后检查数据
+pre_transform:
+  - transform: SaveNodeIndex
+    params:
+      key: 'sub'
+  
+  - transform: DataTo
+    params:
+      device: 'cuda'
+  
+  - transform: KNN
+    params:
+      k: ${datamodule.knn}
+      r_max: ${datamodule.knn_r}
+      verbose: False
+  
+  - transform: DataTo
+    params:
+      device: 'cpu'
+  
+  # 使用诊断版本的 PointFeatures
+  - transform: PointFeaturesDiagnostic
+    params:
+      keys: ${datamodule.partition_hf}
+      k_min: 1
+      k_step: ${datamodule.knn_step}
+      k_min_search: ${datamodule.knn_min_search}
+      # 诊断参数
+      enable_validation: True    # 启用验证
+      warn_only: False           # 遇到问题直接报错，便于定位
+      verbose: True              # 显示详细信息
+      check_inputs: True         # 检查输入数据
+      check_intermediate: True   # 检查中间步骤（关键！）
+      check_outputs: True        # 检查输出数据
+  
+  - transform: GroundElevation
+    params:
+      z_threshold: ${datamodule.ground_threshold}
+      scale: ${datamodule.ground_scale}
+  
+  - transform: DataTo
+    params:
+      device: 'cuda'
+  
+  - transform: AdjacencyGraph
+    params:
+      k: ${datamodule.pcp_k_adjacency}
+      w: ${datamodule.pcp_w_adjacency}
+  
+  - transform: ConnectIsolated
+    params:
+      k: 1
+  
+  - transform: DataTo
+    params:
+      device: 'cpu'
+  
+  - transform: AddKeysTo
+    params:
+      keys: ${datamodule.partition_hf}
+      to: 'x'
+      delete_after: False
+      strict: False
+  
+  - transform: CutPursuitPartition
+    params:
+      regularization: ${datamodule.pcp_regularization}
+      spatial_weight: ${datamodule.pcp_spatial_weight}
+      cutoff: ${datamodule.pcp_cutoff}
+      k_adjacency: ${datamodule.pcp_k_adjacency}
+      iterations: ${datamodule.pcp_iterations}
+      parallel: True
+      verbose: True
+  
+  - transform: NAGRemoveKeys
+    params:
+      level: 'all'
+      keys: 'x'
+  
+  - transform: NAGTo
+    params:
+      device: 'cuda'
+  
+  - transform: SegmentFeatures
+    params:
+      n_min: ${datamodule.sample_point_min}
+      n_max: ${datamodule.sample_point_max}
+      keys: ${datamodule.segment_base_hf}
+      mean_keys: ${datamodule.segment_mean_hf}
+      std_keys: ${datamodule.segment_std_hf}
+      strict: False
+  
+  - transform: RadiusHorizontalGraph
+    params:
+      k_min: ${datamodule.graph_k_min}
+      k_max: ${datamodule.graph_k_max}
+      gap: ${datamodule.graph_gap}
+      se_ratio: ${datamodule.graph_se_ratio}
+      se_min: ${datamodule.graph_se_min}
+      cycles: ${datamodule.graph_cycles}
+      margin: ${datamodule.graph_margin}
+      chunk_size: ${datamodule.graph_chunk}
+      halfspace_filter: True
+      bbox_filter: True
+      target_pc_flip: True
+      source_pc_sort: False
+      keys: ['mean_off', 'std_off', 'mean_dist']
+  
+  - transform: NAGTo
+    params:
+      device: 'cpu'

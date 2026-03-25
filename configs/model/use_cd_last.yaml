@@ -1,0 +1,144 @@
+# @package model
+# SSC model config: SPT-CAS Fusion Net for semantic scene completion
+#
+# Usage:
+#   python train.py experiment=nyucad_pc_spt_cas
+
+_target_: src.models.use_cd_last.SemanticSceneCompletionModule
+
+num_classes: ${datamodule.num_classes}
+weighted_loss: True
+init_linear: null
+init_rpe: null
+transformer_lr_scale: 0.1
+gc_every_n_steps: 0
+
+# Loss weights
+cd_loss_weight: 1e3
+seg_loss_weight: 1e2
+cd_sqrt: True
+
+# Tracking
+track_val_every_n_epoch: 10
+track_val_idx: null
+track_test_idx: null
+
+optimizer:
+  _target_: torch.optim.AdamW
+  _partial_: True
+  lr: 0.001
+  weight_decay: 1e-4
+
+scheduler:
+  _target_: src.optim.CosineAnnealingLRWithWarmup
+  _partial_: True
+  T_max: ${eval:'${trainer.max_epochs} - ${model.scheduler.num_warmup}'}
+  eta_min: 1e-6
+  warmup_init_lr: 1e-5
+  num_warmup: 10
+  warmup_strategy: 'cos'
+
+criterion:
+  _target_: torch.nn.CrossEntropyLoss
+  ignore_index: ${datamodule.num_classes}
+
+# Dimension parameters — increased for stronger feature extraction
+_point_mlp: [64, 128, 256]
+_node_mlp_out: 64
+_h_edge_mlp_out: 64
+_v_edge_mlp_out: 64
+
+_point_hf_dim: ${eval:'${model.net.spt_encoder.use_pos} * 3 + ${datamodule.num_hf_point} + ${model.net.spt_encoder.use_diameter_parent}'}
+_node_hf_dim: ${eval:'${model.net.spt_encoder.use_node_hf} * ${datamodule.num_hf_segment}'}
+_node_injection_dim: ${eval:'${model.net.spt_encoder.use_pos} * 3 + ${model.net.spt_encoder.use_diameter} + ${model.net.spt_encoder.use_diameter_parent} + (${model._node_mlp_out} if ${model._node_mlp_out} and ${model.net.spt_encoder.use_node_hf} and ${model._node_hf_dim} > 0 else ${model._node_hf_dim})'}
+_h_edge_hf_dim: ${datamodule.num_hf_edge}
+_v_edge_hf_dim: ${datamodule.num_hf_v_edge}
+
+_down_dim: [128, 128, 128, 128]
+_up_dim: [128, 128, 128]
+_mlp_depth: 2
+
+net:
+  _target_: src.models.components.spt_cas_fusion_net.SPTCASFusionNet
+
+  class_num: ${datamodule.num_classes}
+  dim_feat: 1024
+  num_p0: 1024
+  n_target: 4096
+  radius: 1.0
+  up_factors: [2, 2, 2]
+
+  spt_encoder:
+    _target_: src.models.components.spt.SPT
+
+    nano: False
+    point_mlp: ${eval:'[${model._point_hf_dim}] + ${model._point_mlp}'}
+    point_drop: null
+
+    # 2-level encoder (like spt-2)
+    down_dim: ${eval:'${model._down_dim}[:2]'}
+    down_pool_dim: ${eval:'[${model._point_mlp}[-1]] + ${model._down_dim}[:1]'}
+    down_in_mlp: ${eval:'[ [${model._node_injection_dim} + ${model._point_mlp}[-1] * (not ${model.net.spt_encoder.nano}) + ${datamodule.num_hf_segment} * (${model.net.spt_encoder.nano} and not ${model.net.spt_encoder.use_node_hf})] + [${model._down_dim}[0]] * ${model._mlp_depth}, [${model._node_injection_dim} + ${model._down_dim}[0]] + [${model._down_dim}[1]] * ${model._mlp_depth} ]'}
+    down_out_mlp: null
+    down_mlp_drop: null
+    down_num_heads: 16
+    down_num_blocks: 4
+    down_ffn_ratio: 1
+    down_residual_drop: null
+    down_attn_drop: null
+    down_drop_path: null
+
+    # 1-level decoder (like spt-2)
+    up_dim: ${eval:'${model._up_dim}[:1]'}
+    up_in_mlp: ${eval:'[ [${model._node_injection_dim} + ${model._down_dim}[-1] + ${model._down_dim}[-2]] + [${model._up_dim}[0]] * ${model._mlp_depth} ]'}
+    up_out_mlp: null
+    up_mlp_drop: null
+    up_num_heads: 16
+    up_num_blocks: 2
+    up_ffn_ratio: 1
+    up_residual_drop: null
+    up_attn_drop: null
+    up_drop_path: null
+
+    node_mlp: ${eval:'[${model._node_hf_dim}] + [${model._node_mlp_out}] * ${model._mlp_depth} if ${model._node_mlp_out} and ${model.net.spt_encoder.use_node_hf} and ${model._node_hf_dim} > 0 else None'}
+    h_edge_mlp: ${eval:'[${model._h_edge_hf_dim}] + [${model._h_edge_mlp_out}] * ${model._mlp_depth} if ${model._h_edge_mlp_out} else None'}
+    v_edge_mlp: ${eval:'[${model._v_edge_hf_dim}] + [${model._v_edge_mlp_out}] * ${model._mlp_depth} if ${model._v_edge_mlp_out} else None'}
+    share_hf_mlps: False
+    mlp_activation:
+      _target_: torch.nn.LeakyReLU
+    mlp_norm:
+      _target_: src.nn.GraphNorm
+      _partial_: True
+
+    use_pos: True
+    use_node_hf: True
+    use_diameter: False
+    use_diameter_parent: True
+    pool: 'max'
+    unpool: 'index'
+    fusion: 'cat'
+    norm_mode: 'graph'
+
+    # Attention
+    activation:
+      _target_: torch.nn.LeakyReLU
+    norm:
+      _target_: src.nn.GraphNorm
+      _partial_: True
+    pre_norm: True
+    no_sa: False
+    no_ffn: True
+    qk_dim: 4
+    qkv_bias: True
+    qk_scale: null
+    in_rpe_dim: ${eval:'${model._h_edge_mlp_out} if ${model._h_edge_mlp_out} else ${model._h_edge_hf_dim}'}
+    k_rpe: True
+    q_rpe: True
+    v_rpe: True
+    k_delta_rpe: False
+    q_delta_rpe: False
+    qk_share_rpe: False
+    q_on_minus_rpe: False
+    stages_share_rpe: False
+    blocks_share_rpe: False
+    heads_share_rpe: False

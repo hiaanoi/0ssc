@@ -1,0 +1,50 @@
+# @package _global_
+# 测试NYUCAD-PC数据集的完整配置文件
+# 使用方法: python test_nyucad_datamodule.py --config-name=test_nyucad
+
+defaults:
+  - _self_
+  - datamodule: nyucad_pc.yaml
+  - paths: default.yaml
+  - hydra: default.yaml
+
+# 任务名称
+task_name: "test_nyucad_datamodule"
+
+# 覆盖datamodule的部分参数以加快测试
+datamodule:
+  # 减小batch size以节省内存
+  dataloader:
+    batch_size: 2
+    num_workers: 2
+    pin_memory: True
+    persistent_workers: False
+
+  # 简化预处理参数（可选，用于快速测试）
+  # 如果想完整测试，注释掉以下覆盖参数
+  voxel: 0.05  # 更大的体素尺寸
+  knn: 8  # 减少KNN邻居数
+  pcp_iterations: 10  # 减少迭代次数
+
+  # 采样参数
+  sample_segment_ratio: 0.05
+  sample_point_max: 64
+
+  # GPU内存限制
+  max_num_nodes: 20000
+  max_num_edges: 500000
+
+  # 测试时不需要实例分割
+  instance: False
+
+  # 轻量级预处理
+  lite_preprocessing: True
+
+  # 不加载全分辨率索引
+  load_full_res_idx: False
+
+  # 内存模式（根据可用内存调整）
+  in_memory: False
+
+# 随机种子
+seed: 42

@@ -1,0 +1,78 @@
+# Data - large training/test data files (do NOT commit)
+data/
+
+# FRNN build artifacts
+src/dependencies/FRNN/build/
+src/dependencies/FRNN/dist/
+src/dependencies/FRNN/frnn.egg-info/
+
+# ChamferDistancePytorch build artifacts
+src/loss/ChamferDistancePytorch/tmp/
+
+# Jupyter notebook checkpoints
+.ipynb_checkpoints/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter notebooks (optional - set to false if you want to commit notebooks)
+# *.ipynb
+
+# Backup/debug directories
+backup_debug_code/
+
+# Model checkpoints (if any appear later)
+*.pth
+*.pt
+*.ckpt
+*.h5
+*.npy
+*.npz
+*.pkl
+*.pth.tar
+
+# Local config files that may contain sensitive info
+*.local
+*.local.yaml
+*.local.yml

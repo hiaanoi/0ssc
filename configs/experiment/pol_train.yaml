@@ -1,0 +1,25 @@
+# @package _global_
+
+# to execute this experiment run:
+# python src/train.py experiment=nyucad
+
+defaults:
+  - override /datamodule: nyucad
+  - override /model: pol_TrainStrategy
+  - override /callbacks: default
+  - override /trainer: gpu
+
+seed: 555
+
+trainer:
+  devices: [0]
+  max_epochs: 500
+
+datamodule:
+  batch_size: 13
+  num_workers: 0
+
+logger:
+  wandb:
+    project: "exp_nyucadpc"
+    name: "pol_Train"

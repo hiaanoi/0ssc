@@ -1,0 +1,17 @@
+# @package _global_
+
+# Semantic scene completion on NYUCAD-PC
+# Usage: python src/train.py experiment=nyucad_pc
+
+defaults:
+  - override /datamodule: nyucad_pc.yaml
+  - override /model: spt_cas_fusion_net.yaml
+  - override /trainer: gpu.yaml
+
+trainer:
+  max_epochs: 500
+
+logger:
+  wandb:
+    project: "exp_nyucadpc"
+    name: "exp_data_enhanced"

@@ -1,0 +1,21 @@
+# @package _global_
+
+# Semantic scene completion on NYUCAD-PC
+# Usage: python src/train.py experiment=nyucad_pc
+
+defaults:
+  - override /datamodule: ssc_pc.yaml
+  - override /model: nag_cas_fusion_ssc.yaml
+  - override /trainer: gpu.yaml
+
+trainer:
+  max_epochs: 1000
+
+datamodule:
+  dataloader:
+    batch_size: 8
+
+logger:
+  wandb:
+    project: "CasFusionNet"
+    name: "use_nag_and_cas_in_ssc_pc_run2"

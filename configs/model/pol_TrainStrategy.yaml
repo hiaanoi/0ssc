@@ -1,0 +1,47 @@
+_target_: src.models.cas_fusion_module.CasFusionModule
+
+net:
+  _target_: src.models.components.cas_fusion_net.CasFusionNet
+  class_num: 12
+  dim_feat: 1024
+  num_p0: 1024
+  radius: 1
+  up_factors: [ 2, 2, 2 ]
+
+
+loss:
+  _target_: src.loss.ssc_loss.Loss
+  seg_weight: [ 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ]
+  sqrt: True
+  
+optimizer:
+  _target_: torch.optim.AdamW
+  _partial_: True
+  lr: 0.001
+  weight_decay: 1e-4
+
+scheduler:
+  _target_: src.optim.CosineAnnealingLRWithWarmup
+  _partial_: True
+  T_max: ${eval:'${trainer.max_epochs} - ${model.scheduler.num_warmup}'}
+  eta_min: 1e-6
+  warmup_init_lr: 1e-5
+  num_warmup: 10
+  warmup_strategy: 'cos'
+
+num_classes: 11
+class_names:
+  - ceiling #0
+  - floor   #1
+  - wall    #2
+  - window  #3
+  - chair   #4
+  - bed     #5
+  - sofa    #6
+  - table   #7
+  - tvs     #8
+  - furn    #9
+  - objects #10
+cd_loss_weight: 1000.0
+seg_loss_weight: 100.0
+cd_sqrt: true
